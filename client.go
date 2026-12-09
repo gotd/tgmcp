@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-faster/errors"
 	"github.com/go-faster/sdk/app"
+	"github.com/gotd/contrib/middleware/floodwait"
 	"github.com/gotd/contrib/middleware/ratelimit"
 	"github.com/gotd/contrib/oteltg"
 	"github.com/gotd/log/logzap"
@@ -54,6 +55,18 @@ func newLogger(cfg Config) (*zap.Logger, error) {
 	return lg, nil
 }
 
+type telegramClient struct {
+	*telegram.Client
+	waiter *floodwait.Waiter
+}
+
+// Run starts the flood-wait scheduler before the Telegram client.
+func (c *telegramClient) Run(ctx context.Context, f func(context.Context) error) error {
+	return c.waiter.Run(ctx, func(ctx context.Context) error {
+		return c.Client.Run(ctx, f)
+	})
+}
+
 // newClient builds a Telegram client using the given configuration, update
 // handler, and logger.
 //
@@ -63,7 +76,7 @@ func newLogger(cfg Config) (*zap.Logger, error) {
 //
 // t is optional: when non-nil, every MTProto call is traced and measured. Pass
 // nil for commands that run outside [app.Run], such as "tgmcp auth".
-func newClient(cfg Config, handler telegram.UpdateHandler, lg *zap.Logger, t *app.Telemetry) (*telegram.Client, error) {
+func newClient(cfg Config, handler telegram.UpdateHandler, lg *zap.Logger, t *app.Telemetry) (*telegramClient, error) {
 	if err := os.MkdirAll(cfg.SessionDir, 0o700); err != nil {
 		return nil, errors.Wrap(err, "create session dir")
 	}
@@ -85,12 +98,15 @@ func newClient(cfg Config, handler telegram.UpdateHandler, lg *zap.Logger, t *ap
 		metrics = &m
 	}
 
-	waiter := newFloodWaiter().withCallback(func(ctx context.Context, wait time.Duration) {
-		if metrics != nil {
-			metrics.FloodWaits.Add(ctx, 1)
-		}
-		lg.Warn("Flood wait", zap.Duration("wait", wait))
-	})
+	waiter := floodwait.NewWaiter().
+		WithMaxWait(5 * time.Minute).
+		WithMaxRetries(5).
+		WithCallback(func(ctx context.Context, wait floodwait.FloodWait) {
+			if metrics != nil {
+				metrics.FloodWaits.Add(ctx, 1)
+			}
+			lg.Warn("Flood wait", zap.Duration("wait", wait.Duration))
+		})
 	middlewares = append(middlewares,
 		waiter,
 		ratelimit.New(rate.Every(time.Millisecond*100), 5),
@@ -105,7 +121,7 @@ func newClient(cfg Config, handler telegram.UpdateHandler, lg *zap.Logger, t *ap
 		Middlewares:   middlewares,
 	})
 
-	return client, nil
+	return &telegramClient{Client: client, waiter: waiter}, nil
 }
 
 // invokeLogger is a Telegram middleware that logs every MTProto RPC call at
