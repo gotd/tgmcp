@@ -84,9 +84,6 @@ func (k fileKind) named() bool {
 }
 
 // mediaOption builds the media to send for a kind.
-//
-// The filename and MIME type are always set: gotd sets neither, and Telegram
-// shows a document with no filename as its numeric id.
 func (k fileKind) mediaOption(
 	f tg.InputFileClass,
 	thumb tg.InputFileClass,
@@ -96,6 +93,13 @@ func (k fileKind) mediaOption(
 ) message.MediaOption {
 	if k == fileKindPhoto {
 		return message.UploadedPhoto(f, caption...)
+	}
+
+	named := k.named()
+	if !named {
+		// Hide GetName from the document builder so it omits the filename
+		// attribute. The embedded upload still encodes with its original name.
+		f = struct{ tg.InputFileClass }{InputFileClass: f}
 	}
 
 	doc := message.UploadedDocument(f, caption...)
@@ -111,7 +115,7 @@ func (k fileKind) mediaOption(
 	// A voice message, a video note and a sticker carry no file name in any
 	// real client, and Telegram quietly downgrades one that does back to a
 	// plain document.
-	if k.named() {
+	if named {
 		doc = doc.Filename(src.name)
 	}
 

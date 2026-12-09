@@ -22,9 +22,13 @@ func sentDocument(t *testing.T, kind fileKind, in sendFileInput) *tg.InputMediaU
 	var got *tg.InputMediaUploadedDocument
 	mock := tgmock.New(t)
 	mock.ExpectFunc(func(body bin.Encoder) {
-		req, ok := body.(*tg.MessagesSendMediaRequest)
-		if !ok {
-			t.Fatalf("request is %T, want messages.sendMedia", body)
+		var buf bin.Buffer
+		if err := body.Encode(&buf); err != nil {
+			t.Fatalf("encode sendMedia: %v", err)
+		}
+		var req tg.MessagesSendMediaRequest
+		if err := req.Decode(&buf); err != nil {
+			t.Fatalf("decode sendMedia: %v", err)
 		}
 		doc, ok := req.Media.(*tg.InputMediaUploadedDocument)
 		if !ok {
@@ -42,6 +46,11 @@ func sentDocument(t *testing.T, kind fileKind, in sendFileInput) *tg.InputMediaU
 	}
 	if got == nil {
 		t.Fatal("no uploaded document was sent")
+	}
+
+	upload, ok := got.File.(*tg.InputFile)
+	if !ok || *upload != *f {
+		t.Fatalf("uploaded file = %v, want %v", got.File, f)
 	}
 
 	return got
@@ -80,8 +89,8 @@ func TestFileKindAttributes(t *testing.T) {
 		if !doc.NosoundVideo {
 			t.Error("video_note: want nosound_video, as tdlib sends")
 		}
-		if n := fileName(doc); n != "" {
-			t.Errorf("video_note: file name %q, want none", n)
+		if hasAttr[*tg.DocumentAttributeFilename](doc) {
+			t.Error("video_note: want no filename attribute")
 		}
 	})
 
@@ -111,8 +120,18 @@ func TestFileKindAttributes(t *testing.T) {
 		if !a.Voice {
 			t.Error("voice: want the voice flag")
 		}
-		if n := fileName(doc); n != "" {
-			t.Errorf("voice: file name %q, want none", n)
+		if hasAttr[*tg.DocumentAttributeFilename](doc) {
+			t.Error("voice: want no filename attribute")
+		}
+	})
+
+	t.Run("sticker is unnamed", func(t *testing.T) {
+		doc := sentDocument(t, fileKindSticker, in)
+		if !hasAttr[*tg.DocumentAttributeSticker](doc) {
+			t.Error("sticker: want the sticker attribute")
+		}
+		if hasAttr[*tg.DocumentAttributeFilename](doc) {
+			t.Error("sticker: want no filename attribute")
 		}
 	})
 
