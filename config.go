@@ -26,6 +26,11 @@ type Config struct {
 	AllowProfileEdit bool
 	AllowInlineMedia bool
 
+	// Folder confines every tool to the chats of the listed Telegram folders,
+	// a comma-separated list of titles or numeric IDs. Empty confines nothing.
+	// See [folderScope].
+	Folder string
+
 	Attribution     attributionMode
 	Strict          bool
 	AgentFooter     string
@@ -107,6 +112,12 @@ type Config struct {
 //	TG_ALLOW_SEND         - enable send_message, send_file, send_reaction, send_chat_action, send_screenshot_notification
 //	TG_ALLOW_PROFILE_EDIT - enable update_profile, update_profile_photo
 //	TG_ALLOW_INLINE_MEDIA - allow get_file to return the file in the tool result, or a URL when it is too large
+//
+// Rights can also be narrowed to one Telegram folder, see [folderScope]:
+//
+//	TG_FOLDER - comma-separated titles or numeric IDs of folders that list their
+//	            chats one by one; every tool, reading or writing, then refuses
+//	            a chat that is in none of them
 func LoadConfig() (Config, error) {
 	if err := godotenv.Load(); err != nil && !os.IsNotExist(err) {
 		return Config{}, errors.Wrap(err, "load .env")
@@ -148,6 +159,7 @@ func LoadConfig() (Config, error) {
 	cfg.AllowSend = os.Getenv("TG_ALLOW_SEND") == "true"
 	cfg.AllowProfileEdit = os.Getenv("TG_ALLOW_PROFILE_EDIT") == "true"
 	cfg.AllowInlineMedia = os.Getenv("TG_ALLOW_INLINE_MEDIA") == "true"
+	cfg.Folder = strings.TrimSpace(os.Getenv("TG_FOLDER"))
 
 	mode, err := parseAttributionMode(os.Getenv("TG_ATTRIBUTION"))
 	if err != nil {

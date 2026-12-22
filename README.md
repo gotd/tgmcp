@@ -83,6 +83,7 @@ tool call. Instead, mirroring [tdlib](https://github.com/tdlib/td)'s strategy:
 | `TG_ALLOW_SEND` | no | off | Grants `send_message`, `send_file`, `send_reaction`, `send_chat_action`, `send_screenshot_notification`. |
 | `TG_ALLOW_PROFILE_EDIT` | no | off | Grants `update_profile`, `update_profile_photo`. |
 | `TG_ALLOW_INLINE_MEDIA` | no | off | Lets `get_file` return image bytes in the tool result (`inline: true`) instead of writing to disk. |
+| `TG_FOLDER` | no | — | Confines every tool to the chats of the listed Telegram folders: comma-separated titles or numeric ids. See [Folder scope](#folder-scope). |
 | `TG_ATTRIBUTION` | no | `off` | How to mark messages as agent-sent: `off`, `footer` or `bot`. See [Agent attribution](#agent-attribution). |
 | `TG_ATTRIBUTION_STRICT` | no | off | `true` fails the send when `bot` attribution is unavailable instead of degrading to the footer. |
 | `TG_AGENT_FOOTER` | no | `sent by an agent` | Footer text appended in `footer` mode. |
@@ -102,6 +103,41 @@ tool call. Instead, mirroring [tdlib](https://github.com/tdlib/td)'s strategy:
 Every right is **opt-in** and granted only by the literal string `true`:
 anything else, including `1` and `TRUE`, leaves it off. Without any of them the
 server is read-only.
+
+### Folder scope
+
+`TG_FOLDER` names one or more Telegram folders, by title or numeric id,
+separated by commas: `TG_FOLDER=Work, Family`. With it set, every tool that
+takes a chat refuses one that is in none of the folders, for reading and
+writing alike, and the listing tools (`list_chats`, `list_unread_channels`,
+`search_chats`, `mark_all_channels_read`) see only the folders' chats. `me`
+works only if Saved Messages is in one of them. A title that contains a comma
+has to be given by id.
+
+Each folder has to list its chats one by one. A folder that includes a whole
+category, such as "Groups" or "Contacts", is rejected: every chat that later
+falls into the category would be admitted without anyone choosing it.
+
+Edit a folder in any Telegram client to change what the server reaches; the
+change applies without a restart, and the folders are refetched every five
+minutes in case an update was missed.
+
+The scope fails closed. A folder that is missing, ambiguous or category-based
+stops the server at startup. Once running, a folder that is deleted or turned
+into a category folder stops contributing its chats while the others stay
+open, and a failed refetch makes every tool refuse every chat until the next
+one succeeds.
+
+What it does not do:
+
+- It is enforced by tgmcp, not by Telegram. The session keeps the full rights
+  of the account; the scope holds because no tool resolves a chat around it.
+- It does not filter message content. A forward, quote or link from a chat
+  outside the folder is readable once it appears inside it.
+- `update_profile`, `update_profile_photo` and `get_me` are not about a chat
+  and are unaffected.
+- The inline bot named in `list_inline_results` and `send_inline_result` must
+  be in a folder too. The attribution echo bot is exempt.
 
 ### Formatting
 

@@ -163,6 +163,15 @@ func runServe(ctx context.Context, cfg Config, lg *zap.Logger, t *app.Telemetry)
 	// api is set once the client is connected; the OnChannelTooLong callback
 	// (invoked later, from the updates manager) refetches the affected channel.
 	var api *tg.Client
+
+	scope := newFolderScope(cfg.Folder, lg.Named("scope"))
+	registerScopeHandlers(&dispatcher, scope, func() dialogFiltersAPI {
+		if api == nil {
+			return nil
+		}
+
+		return api
+	})
 	mgr := updates.New(updates.Config{
 		Handler:      dispatcher,
 		Storage:      bbolt.NewStateStorage(db),
@@ -239,10 +248,22 @@ func runServe(ctx context.Context, cfg Config, lg *zap.Logger, t *app.Telemetry)
 		// updates manager starts, so it is visible by the time updates flow.
 		api = client.API()
 
+		// Loaded before anything is served, and fatal: a server that came up
+		// short of a folder would be mistaken for one confined as configured.
+		if scope != nil {
+			scope.setSelf(self.ID)
+			if err := scope.load(ctx, api); err != nil {
+				return errors.Wrap(err, "load folder scope")
+			}
+		} else {
+			lg.Warn("TG_FOLDER is not set, tools reach every chat of this account")
+		}
+
 		srv := &server{
 			api:              client.API(),
 			cache:            cache,
 			resolved:         newResolvedPeers(),
+			scope:            scope,
 			msgs:             msgs,
 			lg:               lg,
 			fileRootVal:      cfg.FileRoot,
@@ -314,6 +335,14 @@ func runServe(ctx context.Context, cfg Config, lg *zap.Logger, t *app.Telemetry)
 		if cfg.Attribution == attributionBot && cfg.BotToken != "" {
 			g.Go(func() error {
 				superviseEchoBot(ctx, cfg, lg.Named("echobot"))
+
+				return nil
+			})
+		}
+
+		if scope != nil {
+			g.Go(func() error {
+				scope.run(ctx, client.API())
 
 				return nil
 			})

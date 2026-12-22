@@ -221,7 +221,9 @@ func (s *server) botUser(ctx context.Context) (tg.InputUserClass, error) {
 	}
 
 	target := "@" + username
-	p, err := s.resolvePeer(ctx, target)
+	// Unscoped: the bot is the operator's choice, made in the configuration,
+	// and it only relays the message to a chat that was itself checked.
+	p, err := s.resolvePeerUnscoped(ctx, target)
 	if err != nil {
 		return nil, errors.Wrapf(err, "resolve echo bot %q", target)
 	}

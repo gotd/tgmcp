@@ -543,10 +543,10 @@ func markChannelRead(ctx context.Context, api *tg.Client, cache *dialogCache, ch
 	return markPeerRead(ctx, api, cache, rebuildPeer(ch))
 }
 
-// markAllChannelsRead marks every unread channel as read and returns how many
+// markAllChannelsRead marks every unread channel in scope as read and returns how many
 // channels were marked.
-func markAllChannelsRead(ctx context.Context, api *tg.Client, cache *dialogCache) (int, error) {
-	channels := cache.unread()
+func markAllChannelsRead(ctx context.Context, api *tg.Client, cache *dialogCache, scope *folderScope) (int, error) {
+	channels := scope.filter(cache.unread())
 	for _, ch := range channels {
 		if err := markChannelRead(ctx, api, cache, ch); err != nil {
 			return 0, errors.Wrapf(err, "mark channel %d (%s) as read", ch.ID, ch.Title)
@@ -786,13 +786,30 @@ func parseID(s string) (int64, bool) {
 	return id, true
 }
 
-// resolvePeer resolves a chat target string to an InputPeerClass.
+// resolvePeer resolves a chat target string to an InputPeerClass, and refuses
+// one outside the configured folder, see [folderScope]. Every tool that takes
+// a chat goes through here, which is what makes the folder a boundary.
 //
 // Supported forms:
 //   - "me" or "self" -> &tg.InputPeerSelf{}
 //   - numeric ID or cached @username -> cached peer if present
 //   - @username / t.me link / phone / domain -> use peer resolver (gotd)
 func (s *server) resolvePeer(ctx context.Context, target string) (tg.InputPeerClass, error) {
+	p, err := s.resolvePeerUnscoped(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	if !s.scope.allowsInput(p) {
+		return nil, s.scope.outside(strings.TrimSpace(target))
+	}
+
+	return p, nil
+}
+
+// resolvePeerUnscoped is [server.resolvePeer] without the folder check. It is
+// for peers the server itself needs and the caller does not choose, such as
+// the attribution bot.
+func (s *server) resolvePeerUnscoped(ctx context.Context, target string) (tg.InputPeerClass, error) {
 	target = strings.TrimSpace(target)
 	if target == "" {
 		return nil, errors.New("target is required")
