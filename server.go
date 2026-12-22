@@ -25,7 +25,9 @@ type server struct {
 	cache *dialogCache
 	// resolved holds chat metadata learned while resolving a target, for
 	// dialogs the cache does not have, see [resolvedPeers].
-	resolved         *resolvedPeers
+	resolved *resolvedPeers
+	// scope confines every tool to one folder; nil confines nothing.
+	scope            *folderScope
 	msgs             *messageStore
 	lg               *zap.Logger
 	fileRootVal      string
@@ -406,12 +408,17 @@ func (s *server) register(m *mcp.Server) {
 }
 
 func (s *server) handleListChannels(_ context.Context, _ *mcp.CallToolRequest, _ listChannelsInput) (*mcp.CallToolResult, listChannelsOutput, error) {
-	return nil, listChannelsOutput{Channels: s.cache.unread()}, nil
+	return nil, listChannelsOutput{Channels: s.scope.filter(s.cache.unread())}, nil
 }
 
 func (s *server) handleReadChannel(ctx context.Context, _ *mcp.CallToolRequest, in readChannelInput) (*mcp.CallToolResult, readChannelOutput, error) {
 	if in.Channel == "" {
 		return nil, readChannelOutput{}, errors.New("channel is required")
+	}
+	// readUnread looks the channel up in the cache itself, not through
+	// resolvePeer, so the folder is checked here.
+	if ch, ok := s.cache.find(in.Channel); ok && !s.scope.allowsDialog(ch) {
+		return nil, readChannelOutput{}, s.scope.outside(in.Channel)
 	}
 	ch, msgs, err := readUnread(ctx, s.api, s.cache, s.msgs, in.Channel, in.Limit)
 	if err != nil {
@@ -439,7 +446,7 @@ func (s *server) handleMarkChatRead(ctx context.Context, _ *mcp.CallToolRequest,
 }
 
 func (s *server) handleMarkAllChannelsRead(ctx context.Context, _ *mcp.CallToolRequest, _ markAllChannelsReadInput) (*mcp.CallToolResult, markAllChannelsReadOutput, error) {
-	n, err := markAllChannelsRead(ctx, s.api, s.cache)
+	n, err := markAllChannelsRead(ctx, s.api, s.cache, s.scope)
 	if err != nil {
 		return nil, markAllChannelsReadOutput{}, err
 	}
@@ -447,7 +454,7 @@ func (s *server) handleMarkAllChannelsRead(ctx context.Context, _ *mcp.CallToolR
 }
 
 func (s *server) handleListChats(_ context.Context, _ *mcp.CallToolRequest, in listChatsInput) (*mcp.CallToolResult, listChatsOutput, error) {
-	all := s.cache.all()
+	all := s.scope.filter(s.cache.all())
 	if in.UnreadOnly {
 		var f []UnreadChannel
 		for _, c := range all {

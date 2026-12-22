@@ -286,6 +286,12 @@ func (s *server) handleSearchChats(ctx context.Context, _ *mcp.CallToolRequest, 
 	resolve := func(peers []tg.PeerClass) []PeerInfo {
 		out := make([]PeerInfo, 0, len(peers))
 		for _, p := range peers {
+			// The directory is searched whole, since Telegram cannot be asked
+			// to search a folder; what is outside it is dropped here.
+			if !s.scope.allowsPeer(p) {
+				continue
+			}
+
 			var info PeerInfo
 			switch v := p.(type) {
 			case *tg.PeerUser:
