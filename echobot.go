@@ -185,7 +185,7 @@ func runEchoBot(ctx context.Context, cfg Config, lg *zap.Logger) error {
 	botCfg.SessionDir = filepath.Join(cfg.SessionDir, echoBotSessionDir)
 
 	dispatcher := tg.NewUpdateDispatcher()
-	client, err := newClient(botCfg, dispatcher, lg, nil)
+	client, err := newClient(botCfg, dispatcher, lg, nil, nil)
 	if err != nil {
 		return err
 	}

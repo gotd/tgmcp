@@ -35,7 +35,7 @@ func runAuth(ctx context.Context, cfg Config) error {
 		return err
 	}
 
-	client, err := newClient(cfg, dispatcher, lg, nil)
+	client, err := newClient(cfg, dispatcher, lg, nil, nil)
 	if err != nil {
 		return err
 	}
