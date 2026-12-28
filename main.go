@@ -202,7 +202,11 @@ func runServe(ctx context.Context, cfg Config, lg *zap.Logger, t *app.Telemetry)
 		Logger: logzap.New(lg.Named("updates")),
 	})
 
-	client, err := newClient(cfg, mgr, lg, t)
+	// Between the connection and the manager, so that a manager waiting for
+	// Telegram cannot keep a dead connection from being replaced.
+	relay := newUpdateRelay(mgr, lg.Named("relay"))
+
+	client, err := newClient(cfg, relay, lg, t)
 	if err != nil {
 		return err
 	}
@@ -318,6 +322,10 @@ func runServe(ctx context.Context, cfg Config, lg *zap.Logger, t *app.Telemetry)
 				return nil
 			})
 		}
+
+		g.Go(func() error {
+			return relay.Run(ctx)
+		})
 
 		// Run the updates manager: it loads the persisted state, seeds the
 		// dialog cache once via OnStart, then keeps it live, recovering gaps
