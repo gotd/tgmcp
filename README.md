@@ -80,6 +80,7 @@ tool call. Instead, mirroring [tdlib](https://github.com/tdlib/td)'s strategy:
 | `MCP_ADDR` | no | `127.0.0.1:8080` | Address for the MCP HTTP server. |
 | `LOG_LEVEL` | no | `info` | `debug`, `info`, `warn`, or `error`. |
 | `TG_FILE_ROOT` | no | — | Base dir for send_file. Empty disables send_file with clear error. Paths are resolved inside this root; traversal rejected. |
+| `TG_CALL_TIMEOUT` | no | `30s` | How long a tool call waits for Telegram to answer one request before failing with the connection state. Keep it under the MCP client's own timeout; `0` disables it. |
 | `TG_ALLOW_SEND` | no | off | Grants `send_message`, `send_file`, `send_reaction`, `send_chat_action`, `send_screenshot_notification`. |
 | `TG_ALLOW_PROFILE_EDIT` | no | off | Grants `update_profile`, `update_profile_photo`. |
 | `TG_ALLOW_INLINE_MEDIA` | no | off | Lets `get_file` return image bytes in the tool result (`inline: true`) instead of writing to disk. |

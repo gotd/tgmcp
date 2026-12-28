@@ -26,6 +26,10 @@ type Config struct {
 	AllowProfileEdit bool
 	AllowInlineMedia bool
 
+	// CallTimeout bounds the wait for Telegram to answer one request of a tool
+	// call. Zero waits for as long as the MCP client does.
+	CallTimeout time.Duration
+
 	Attribution     attributionMode
 	Strict          bool
 	AgentFooter     string
@@ -70,6 +74,8 @@ type Config struct {
 //	MCP_ADDR         - address for the MCP HTTP server to listen on (default: "127.0.0.1:8080")
 //	LOG_LEVEL        - log level: debug, info, warn, error (default: "info")
 //	TG_FILE_ROOT     - directory from which send_file may read files (default: disabled)
+//	TG_CALL_TIMEOUT  - how long a tool call waits for Telegram to answer one request
+//	                   (default: 30s, "0" to wait as long as the client does)
 //
 // Agent attribution, see [attributionMode]:
 //
@@ -186,6 +192,18 @@ func LoadConfig() (Config, error) {
 	}
 
 	cfg.LogPayloads = os.Getenv("TG_LOG_PAYLOADS") == "true"
+
+	cfg.CallTimeout = defaultCallTimeout
+	if v := os.Getenv("TG_CALL_TIMEOUT"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil {
+			return Config{}, errors.Wrap(err, "parse TG_CALL_TIMEOUT")
+		}
+		if d < 0 {
+			return Config{}, errors.New("TG_CALL_TIMEOUT must not be negative")
+		}
+		cfg.CallTimeout = d
+	}
 
 	cfg.BlobS3Endpoint = os.Getenv("TG_BLOB_S3_ENDPOINT")
 	cfg.BlobS3Bucket = os.Getenv("TG_BLOB_S3_BUCKET")

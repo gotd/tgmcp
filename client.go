@@ -76,7 +76,12 @@ func (c *telegramClient) Run(ctx context.Context, f func(context.Context) error)
 //
 // t is optional: when non-nil, every MTProto call is traced and measured. Pass
 // nil for commands that run outside [app.Run], such as "tgmcp auth".
-func newClient(cfg Config, handler telegram.UpdateHandler, lg *zap.Logger, t *app.Telemetry) (*telegramClient, error) {
+//
+// health is optional: when non-nil it follows the connection and bounds the
+// requests of tool calls, see [tgHealth.middleware].
+func newClient(
+	cfg Config, handler telegram.UpdateHandler, lg *zap.Logger, t *app.Telemetry, health *tgHealth,
+) (*telegramClient, error) {
 	if err := os.MkdirAll(cfg.SessionDir, 0o700); err != nil {
 		return nil, errors.Wrap(err, "create session dir")
 	}
@@ -112,14 +117,22 @@ func newClient(cfg Config, handler telegram.UpdateHandler, lg *zap.Logger, t *ap
 		ratelimit.New(rate.Every(time.Millisecond*100), 5),
 	)
 
-	client := telegram.NewClient(cfg.AppID, cfg.AppHash, telegram.Options{
+	opts := telegram.Options{
 		Logger: logzap.New(lg),
 		SessionStorage: &telegram.FileSessionStorage{
 			Path: filepath.Join(cfg.SessionDir, "session.json"),
 		},
 		UpdateHandler: handler,
-		Middlewares:   middlewares,
-	})
+	}
+	if health != nil {
+		// Last, so that only the wait for Telegram counts towards the bound.
+		middlewares = append(middlewares, health.middleware(cfg.CallTimeout))
+		opts.OnConnectionStateEvent = health.onState
+		opts.OnConnDead = health.onDead
+	}
+	opts.Middlewares = middlewares
+
+	client := telegram.NewClient(cfg.AppID, cfg.AppHash, opts)
 
 	return &telegramClient{Client: client, waiter: waiter}, nil
 }
